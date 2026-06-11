@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<title>LRS Decoder</title>
+</head>
+<body>
+	LRS Macro file <input type="file" id="upload">
+	<p>Converted will be automatically downloaded</p>
+	<!-- <button id="download" disabled>Download</button> -->
+
+	<script type="text/javascript">
+		async function parseLRS(file) {
+			const base64 = await file.text();
+			const usable = base64.replaceAll('-', '+').replaceAll('_', '/');
+			const binary = Uint8Array.from(atob(usable.trim()), c => c.charCodeAt(0));
+			
+			// Strip 10-byte gzip header and 8-byte trailer, inflate raw deflate
+			const deflated = binary.slice(10, -8);
+			
+			const ds = new DecompressionStream('deflate-raw');
+			const writer = ds.writable.getWriter();
+			writer.write(deflated);
+			writer.close();
+			
+			const decompressed = await new Response(ds.readable).text();
+			const lrsinputs = decompressed.split("#")[0].split(";");
+			
+			const inputs = ["240"];
+			let frame = 0;
+			for (const i in lrsinputs) {
+				const input = Math.floor(Number(lrsinputs[i]) / 2); // see "internal tick" label
+				if (isNaN(input)) throw new TypeError("malformed input");
+
+				if (input > 0) {
+					frame += input;
+					inputs.push(`${frame} 1 0`);
+				} else {
+					frame -= input;
+					inputs.push(`${frame} 0 0`);
+				}
+			}
+			return inputs.join("\n");
+		}
+
+		document.getElementById('upload').addEventListener('change', async e => {
+			const file = await parseLRS(e.target.files[0]);
+
+			const blob = new Blob([file], { type: 'text/plain' });
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement('a');
+			a.href = url;
+			a.download = "converted.txt";
+			document.body.appendChild(a);
+			a.click();
+		});
+	</script>
+</body>
+</html>
